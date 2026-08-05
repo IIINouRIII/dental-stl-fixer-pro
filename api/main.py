@@ -47,6 +47,32 @@ def health():
     return {"status": "ok", "service": "dental-stl-fixer-pro"}
 
 
+@app.get("/download/project.zip", include_in_schema=False)
+def download_project_zip():
+    """Convenience: download the project source archive.
+
+    Builds the zip on demand if it isn't there yet (and writes it next to
+    the app so subsequent calls are instant).
+    """
+    from fastapi import HTTPException
+
+    import scripts.make_zip as make_zip_module  # type: ignore
+
+    archive = config.ROOT_DIR / "dental-stl-fixer-pro.zip"
+    if not archive.exists():
+        make_zip_module.main()  # builds in place
+    if not archive.exists():
+        raise HTTPException(status_code=500, detail="could not build archive")
+    return FileResponse(
+        str(archive),
+        media_type="application/zip",
+        headers={
+            "Content-Disposition":
+                'attachment; filename="dental-stl-fixer-pro.zip"'
+        },
+    )
+
+
 # ---- Static frontend (built with Vite) ----
 _DIST = config.DIST_DIR
 if _DIST.exists():

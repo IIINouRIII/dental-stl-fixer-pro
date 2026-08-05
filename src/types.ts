@@ -48,6 +48,7 @@ export interface ValidationReport {
   triangle_count: number;
   vertex_count: number;
   warnings: string[];
+  notes: string[];
   message: string;
 }
 

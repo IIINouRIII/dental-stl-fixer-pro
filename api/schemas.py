@@ -57,7 +57,8 @@ class ValidationReport(BaseModel):
     component_count: int
     triangle_count: int
     vertex_count: int
-    warnings: List[str]
+    warnings: List[str] = Field(default_factory=list)
+    notes: List[str] = Field(default_factory=list)
     message: str
 
 

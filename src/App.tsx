@@ -194,6 +194,7 @@ export default function App() {
               <MergePanel
                 componentCount={analysis.component_count}
                 selectedCount={selectedMerge.size}
+                minGap={analysis.min_gap}
                 settings={settings}
                 onSettingsChange={handleSettingsChange}
                 onMerge={handleMerge}

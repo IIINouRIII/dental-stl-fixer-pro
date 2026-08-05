@@ -25,6 +25,24 @@ def _overlap():
     return trimesh.util.concatenate([_box([-1, 0, 0], 2.4), _box([1, 0, 0], 2.4)])
 
 
+def _small_gap():
+    """Two shells with a 0.05 mm gap along X (bridgeable)."""
+    return trimesh.util.concatenate(
+        [_box([-1.025, 0, 0], 2), _box([1.025, 0, 0], 2)])
+
+
+def _grid(n: int = 4, size: float = 1.0, gap: float = 0.05):
+    """n x n grid of blocks with tiny gaps between neighbours."""
+    parts = []
+    step = size + gap
+    for ix in range(n):
+        for iy in range(n):
+            x = (ix - (n - 1) / 2.0) * step
+            y = (iy - (n - 1) / 2.0) * step
+            parts.append(_box([x, y, 0], size))
+    return trimesh.util.concatenate(parts)
+
+
 def _subs(mesh):
     return [
         mesh.submesh([c.faces], append=False, only_watertight=False)[0]
@@ -96,7 +114,7 @@ def test_min_vertex_distance():
 
 def test_union_fuses_overlapping_shells():
     mesh = _overlap()
-    result, fused, warns = fuse_meshes(_subs(mesh))
+    result, fused, warns, notes = fuse_meshes(_subs(mesh))
     assert fused is True
     assert len(get_components(result)) == 1
     assert warns == []
@@ -104,15 +122,99 @@ def test_union_fuses_overlapping_shells():
 
 def test_union_of_separated_shells_warns():
     mesh = _separated()
-    result, fused, warns = fuse_meshes(_subs(mesh))
+    result, fused, warns, notes = fuse_meshes(_subs(mesh))
     assert fused is False
     assert len(get_components(result)) == 2
     assert any("disconnected" in w for w in warns)
 
 
+def test_gap_fusion_bridges_small_gap():
+    mesh = _small_gap()
+    result, fused, warns, notes = fuse_meshes(_subs(mesh), max_gap=0.1)
+    assert fused is True
+    assert len(get_components(result)) == 1
+    assert result.is_watertight
+    assert warns == []
+    assert any("bridge" in n for n in notes)
+
+
+def test_gap_fusion_respects_max_gap():
+    mesh = _separated()  # 2 mm gap, limit 0.1 mm
+    result, fused, warns, notes = fuse_meshes(_subs(mesh), max_gap=0.1)
+    assert fused is False
+    assert len(get_components(result)) == 2
+    assert any("disconnected" in w for w in warns)
+    assert any("fusion gap" in w for w in warns)
+    # The warning suggests a concrete minimum setting for the next attempt.
+    assert any("at least 2.05 mm" in w for w in warns)
+
+
+def test_gap_fusion_disabled_when_max_gap_zero():
+    mesh = _small_gap()
+    result, fused, warns, notes = fuse_meshes(_subs(mesh), max_gap=0.0)
+    assert fused is False
+    assert len(get_components(result)) == 2
+
+
+def test_gap_fusion_connects_grid():
+    mesh = _grid(n=4)  # 16 blocks, 0.05 mm gaps
+    result, fused, warns, notes = fuse_meshes(_subs(mesh), max_gap=0.1)
+    assert fused is True
+    assert len(get_components(result)) == 1
+    assert result.is_watertight
+    assert any("bridge" in n for n in notes)
+
+
+def test_gap_fusion_8x8_grid_larger_gap_needs_bigger_limit():
+    """The user's 8x8 case: 64 shells with ~0.44 mm gaps.
+
+    With the default 0.10 mm limit the shells must stay disconnected and the
+    warning must name the required setting; at 0.5 mm they must fuse into one
+    watertight body (112 bridges in the real file).
+    """
+    mesh = _grid(n=8, gap=0.44)  # 64 blocks, 0.44 mm gaps
+    subs = _subs(mesh)
+    assert len(subs) == 64
+
+    result, fused, warns, notes = fuse_meshes(subs, max_gap=0.1)
+    assert fused is False
+    assert len(get_components(result)) == 64
+    assert any("disconnected" in w for w in warns)
+    # The warning must be actionable: it names the measured gap and the
+    # required setting instead of saying fusion is "unavailable".
+    assert any("at least" in w and "0.44" in w for w in warns)
+
+    result, fused, warns, notes = fuse_meshes(subs, max_gap=0.5)
+    assert fused is True
+    assert len(get_components(result)) == 1
+    assert result.is_watertight
+    # The result must never claim shells remain disconnected.
+    assert not any("disconnected" in w for w in warns)
+    assert any("bridge" in n for n in notes)
+
+    # The user's exact complaint: the exported file must be ONE connected
+    # shell too (boolean slivers hidden by duplicated seam vertices would
+    # otherwise split the export into many pieces).
+    from io import BytesIO
+    from api.stl_engine.loader import load_stl_bytes
+    data = export_stl_bytes(result, "binary")
+    reloaded, _fmt = load_stl_bytes(data)
+    assert len(get_components(reloaded)) == 1
+    assert reloaded.is_watertight
+
+
+def test_gap_fusion_drops_degenerate_shells():
+    mesh = _small_gap()
+    junk = trimesh.Trimesh(vertices=[[0.0, 0, 0], [0.1, 0, 0], [0, 0.1, 0]],
+                           faces=[[0, 1, 2]])
+    result, fused, warns, notes = fuse_meshes([*_subs(mesh), junk], max_gap=0.1)
+    assert fused is True
+    assert any("degenerate" in w for w in warns)
+
+
 def test_fuse_single_mesh_is_noop():
     mesh = _box([0, 0, 0], 2)
-    result, fused, warns = fuse_meshes(_subs(mesh))
+    result, fused, warns, notes = fuse_meshes(_subs(mesh))
     assert fused is True
     assert len(result.faces) == 12
 

@@ -4,7 +4,7 @@ from typing import List
 import numpy as np
 import trimesh
 
-from .components import Component, get_components, min_vertex_distance
+from .components import Component, get_components, pairwise_min_distances
 from .loader import StlLoadError
 
 
@@ -16,17 +16,13 @@ def analyze_mesh(mesh: trimesh.Trimesh, filename: str, file_size: int,
     except Exception as exc:
         raise StlLoadError(f"component detection failed: {exc}") from exc
 
-    # Pairwise minimum vertex distances between shells.
+    # Pairwise minimum vertex distances between shells (unique-vertex scan).
     distances: List[dict] = []
     min_gap: float | None = None
-    for i in range(len(components)):
-        for j in range(i + 1, len(components)):
-            vi = mesh.vertices[mesh.faces[components[i].faces]].reshape(-1, 3)
-            vj = mesh.vertices[mesh.faces[components[j].faces]].reshape(-1, 3)
-            d = min_vertex_distance(vi, vj)
-            distances.append({"a": i, "b": j, "distance": round(d, 5)})
-            if min_gap is None or d < min_gap:
-                min_gap = d
+    for i, j, d in pairwise_min_distances(mesh, components):
+        distances.append({"a": i, "b": j, "distance": round(d, 5)})
+        if min_gap is None or d < min_gap:
+            min_gap = d
 
     watertight = bool(mesh.is_watertight)
     winding = bool(mesh.is_winding_consistent) if len(mesh.faces) else False

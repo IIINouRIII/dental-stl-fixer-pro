@@ -45,13 +45,13 @@ check("separated: triangle ranges map", analysis["components"][0]["triangle_star
 
 comps = get_components(mesh)
 subs = [mesh.submesh([c.faces], append=False, only_watertight=False)[0] for c in comps]
-fused_mesh, fused, warns = fuse_meshes(subs)
+fused_mesh, fused, warns, notes = fuse_meshes(subs)
 check("separated: not fused (gap present)", fused is False, f"({len(warns)} warnings)")
 
 mesh, fmt = load("case_touching.stl")
 comps = get_components(mesh)
 subs = [mesh.submesh([c.faces], append=False, only_watertight=False)[0] for c in comps]
-fused_mesh, fused, warns = fuse_meshes(subs)
+fused_mesh, fused, warns, notes = fuse_meshes(subs)
 # Coplanar face-to-face shells have no interior overlap: the boolean union
 # legitimately keeps them as two bodies and must warn about it, not crash.
 check("touching: pipeline survives, valid mesh",
@@ -65,7 +65,7 @@ else:
 mesh, fmt = load("case_overlap.stl")
 comps = get_components(mesh)
 subs = [mesh.submesh([c.faces], append=False, only_watertight=False)[0] for c in comps]
-fused_mesh, fused, warns = fuse_meshes(subs)
+fused_mesh, fused, warns, notes = fuse_meshes(subs)
 check("overlap: fused to single body", fused is True,
       f"(bodies={len(get_components(fused_mesh))})")
 

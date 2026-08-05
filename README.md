@@ -6,8 +6,20 @@ in one file. This tool detects every shell, lets you fuse and repair them
 safely (dental-safe: topology repair only, anatomy is never smoothed), and
 exports one clean, CAD-ready mesh.
 
-**Pipeline:** Upload STL → Analyze → 3D inspect → Fuse (boolean union) →
-Repair → Validate → Export (binary or ASCII STL).
+**Pipeline:** Upload STL → Analyze → 3D inspect → Fuse → Repair → Validate →
+Export (binary or ASCII STL).
+
+**Fusion engine:** touching/overlapping shells are joined with a boolean
+union (manifold3d); shells separated by a small gap are connected with
+*dental gap fusion* — a narrow bridge is welded between their closest
+points for every gap up to the configurable maximum (default 0.10 mm).
+Bridging only adds material inside the gap; shell anatomy is untouched.
+
+If the file's closest shells are farther apart than the configured maximum,
+the merge keeps them separate and the warning reports the measured gap and
+the exact minimum setting to use — the Fuse panel shows a one-click
+"Set fusion gap" fix before you even run the merge (e.g. an 8×8 grid of
+parts 0.44 mm apart needs a max fusion gap of ~0.5 mm).
 
 ## Tech stack
 
@@ -16,9 +28,12 @@ Repair → Validate → Export (binary or ASCII STL).
 - **Mesh engine:** trimesh (load/analyze/export), manifold3d (boolean union),
   pymeshfix (small-hole repair), numpy/scipy
 - **Database:** SQLite (history, stats, settings, logs)
-- **Deployment:** single container — FastAPI serves the built frontend
-  (`Dockerfile` / `render.yaml` for Render; Freebuff-managed hosting installs
-  `api/requirements.txt` itself)
+- **Deployment:** single container — FastAPI serves the built frontend.
+  The repo ships a production `Dockerfile` + `render.yaml` for Render (or
+  any Docker host): `docker build -t dental-stl-fixer . && docker run -p
+  8000:8000 dental-stl-fixer`. Freebuff-managed hosting builds and serves
+  the frontend statically (`npm run build` → `dist/`) — that works as a UI
+  preview, but the STL engine API only runs in the container deployment.
 
 ## Project layout
 

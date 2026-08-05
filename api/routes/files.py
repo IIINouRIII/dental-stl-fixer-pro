@@ -162,9 +162,12 @@ def merge_components(file_id: str, req: MergeRequest,
 
     submeshes = [mesh.submesh([components[i].faces], append=False,
                               only_watertight=False)[0] for i in indices]
-    result, fused, warnings = fuse_meshes(submeshes)
-
-    result = repair_mesh(result, req.repair_level)
+    # Dental-safe repair first so the boolean engine sees watertight shells.
+    repaired = [repair_mesh(s, req.repair_level) for s in submeshes]
+    # Fuse: boolean union (touching shells) + dental gap fusion (small gaps).
+    result, fused, warnings, notes = fuse_meshes(repaired, max_gap=req.max_gap)
+    # Light cleanup pass (normals/duplicates) without further hole filling.
+    result = repair_mesh(result, "Low")
 
     validation = validate_mesh(result)
     report = ValidationReport(
@@ -176,6 +179,7 @@ def merge_components(file_id: str, req: MergeRequest,
         triangle_count=validation["triangle_count"],
         vertex_count=validation["vertex_count"],
         warnings=warnings,
+        notes=notes,
         message=(
             "Fusion successful — single connected shell, CAD-ready."
             if fused
@@ -224,7 +228,8 @@ def merge_components(file_id: str, req: MergeRequest,
     record.status = "processed" if fused else "warning"
     db.commit()
     _log(db, file_id, record.filename, "merge",
-         "ok" if fused else "warning", "; ".join(warnings) or report.message)
+         "ok" if fused else "warning",
+         "; ".join(warnings + notes) or report.message)
     return report
 
 

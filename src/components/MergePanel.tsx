@@ -3,6 +3,7 @@ import type { SettingsResponse, ValidationReport } from "../types";
 interface MergePanelProps {
   componentCount: number;
   selectedCount: number;
+  minGap: number | null;
   settings: SettingsResponse;
   onSettingsChange: (s: Partial<SettingsResponse>) => void;
   onMerge: () => void;
@@ -15,6 +16,7 @@ interface MergePanelProps {
 export default function MergePanel({
   componentCount,
   selectedCount,
+  minGap,
   settings,
   onSettingsChange,
   onMerge,
@@ -43,6 +45,36 @@ export default function MergePanel({
               onSettingsChange({ max_gap: parseFloat(e.target.value) || 0 })
             }
           />
+          {minGap !== null && minGap !== undefined && minGap > 0 &&
+            (minGap > settings.max_gap ? (
+              <div className="mt-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2">
+                <p className="text-[10px] leading-relaxed text-amber-200/90">
+                  Closest shells in this file are{" "}
+                  <span className="font-semibold">{minGap.toFixed(2)} mm</span>{" "}
+                  apart, but the maximum fusion gap is only{" "}
+                  <span className="font-semibold">{settings.max_gap.toFixed(2)} mm</span>.{" "}
+                  Fusing at this setting will leave the shells disconnected.
+                </p>
+                <button
+                  className="mt-1.5 rounded-md border border-amber-500/40 bg-amber-500/15 px-2 py-1 text-[10px] font-semibold text-amber-200 transition-colors hover:bg-amber-500/25"
+                  onClick={() => {
+                    const suggested = Math.ceil(minGap * 20) / 20 + 0.05;
+                    onSettingsChange({
+                      max_gap: Number(suggested.toFixed(2)),
+                    });
+                  }}
+                >
+                  Set fusion gap to {(
+                    Math.ceil(minGap * 20) / 20 + 0.05
+                  ).toFixed(2)} mm
+                </button>
+              </div>
+            ) : (
+              <p className="mt-1 text-[10px] text-cyan-400/80">
+                Closest gap in this file: {minGap.toFixed(2)} mm — all shells
+                are bridgeable at this setting.
+              </p>
+            ))}
         </div>
 
         <div>
@@ -103,8 +135,10 @@ export default function MergePanel({
         {selectedCount === 0
           ? "Select at least one component above."
           : componentCount > 1 && selectedCount < componentCount
-            ? `${selectedCount} of ${componentCount} shells selected for union.`
-            : "All shells selected — Boolean union (Mesh Union method)."}
+            ? `${selectedCount} of ${componentCount} shells selected for fusion.`
+            : `All ${componentCount} shells selected — touching shells are
+               unioned and gaps up to ${settings.max_gap.toFixed(2)} mm are
+               bridged (dental gap fusion).`}
       </p>
 
       {report && (
@@ -126,6 +160,13 @@ export default function MergePanel({
               {report.vertex_count.toLocaleString()} vertices
             </li>
           </ul>
+          {report.notes.length > 0 && (
+            <ul className="mt-2 space-y-1 text-emerald-300/90">
+              {report.notes.map((n, i) => (
+                <li key={`n-${i}`}>✦ {n}</li>
+              ))}
+            </ul>
+          )}
           {report.warnings.length > 0 && (
             <ul className="mt-2 space-y-1 text-amber-300/90">
               {report.warnings.map((w, i) => (

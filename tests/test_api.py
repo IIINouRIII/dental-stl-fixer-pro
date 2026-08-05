@@ -19,6 +19,18 @@ def _box(center, size):
     return trimesh.creation.box(extents=[size] * 3).apply_translation(center)
 
 
+def _grid(n: int = 8, size: float = 1.0, gap: float = 0.44):
+    """n x n grid of blocks with ``gap`` mm gaps between neighbours."""
+    parts = []
+    step = size + gap
+    for ix in range(n):
+        for iy in range(n):
+            x = (ix - (n - 1) / 2.0) * step
+            y = (iy - (n - 1) / 2.0) * step
+            parts.append(_box([x, y, 0], size))
+    return trimesh.util.concatenate(parts)
+
+
 def _write_stl(tmp_path, name, mesh):
     p = tmp_path / name
     mesh.export(p)
@@ -40,7 +52,14 @@ def stls(tmp_path_factory):
     separated = _write_stl(d, "separated.stl",
                            trimesh.util.concatenate(
                                [_box([-3, 0, 0], 2), _box([1, 0, 0], 2)]))
-    return {"overlap": overlap, "separated": separated}
+    small_gap = _write_stl(d, "small_gap.stl",
+                           trimesh.util.concatenate(
+                               [_box([-1.025, 0, 0], 2),
+                                _box([1.025, 0, 0], 2)]))
+    crown_path = d / "crown_gap.stl"
+    trimesh.load("samples/dental_crown_abutment_gap.stl").export(crown_path)
+    return {"overlap": overlap, "separated": separated,
+            "small_gap": small_gap, "crown": crown_path}
 
 
 def _upload(client, path, name="case.stl"):
@@ -104,6 +123,86 @@ def test_merge_separated_warns_but_returns_result(client, stls):
     assert rep["fused"] is False
     assert rep["result_file_id"]
     assert any("disconnected" in w for w in rep["warnings"])
+    assert any("fusion gap" in w for w in rep["warnings"])
+    # The warning is actionable: it names the measured gap and the minimum
+    # setting to use on the next attempt.
+    assert any("at least 2.05 mm" in w for w in rep["warnings"])
+
+
+def test_merge_8x8_grid_user_scenario(client, tmp_path):
+    """The user's reported case: 64 shells ~0.44 mm apart.
+
+    At the default 0.10 mm limit the merge must warn and stay disconnected;
+    at 0.50 mm it must produce a single connected, watertight shell whose
+    export reports one component.
+    """
+    path = _write_stl(tmp_path, "grid8x8.stl", _grid(n=8, gap=0.44))
+    r = _upload(client, path, "grid8x8.stl")
+    assert r.status_code == 200
+    data = r.json()
+    assert data["component_count"] == 64
+    assert data["min_gap"] == pytest.approx(0.44, abs=0.02)
+    fid = data["file_id"]
+    indices = list(range(64))
+
+    r = client.post(f"/api/files/{fid}/merge",
+                    json={"component_indices": indices, "max_gap": 0.1})
+    assert r.status_code == 200
+    rep = r.json()
+    assert rep["fused"] is False
+    assert rep["component_count"] == 64
+    assert any("at least" in w for w in rep["warnings"])
+
+    r = client.post(f"/api/files/{fid}/merge",
+                    json={"component_indices": indices, "max_gap": 0.5})
+    assert r.status_code == 200
+    rep = r.json()
+    assert rep["fused"] is True, rep
+    assert rep["component_count"] == 1
+    assert rep["watertight"] is True
+    assert any("bridge" in n for n in rep["notes"])
+    exported = client.get(
+        f"/api/files/{rep['result_file_id']}/export?format=binary")
+    assert exported.status_code == 200
+    assert exported.headers["x-validation-component-count"] == "1"
+
+
+def test_merge_bridges_small_gap(client, stls):
+    fid = _upload(client, stls["small_gap"], "small_gap.stl").json()["file_id"]
+    r = client.post(f"/api/files/{fid}/merge",
+                    json={"component_indices": [0, 1], "max_gap": 0.1,
+                          "repair_level": "Medium"})
+    assert r.status_code == 200
+    rep = r.json()
+    assert rep["fused"] is True
+    assert rep["component_count"] == 1
+    assert rep["watertight"] is True
+    assert any("bridge" in n for n in rep["notes"])
+    assert rep["warnings"] == []
+
+    # The exported result is a single connected shell.
+    exported = client.get(f"/api/files/{rep['result_file_id']}/export?format=binary")
+    assert exported.status_code == 200
+    assert exported.headers["x-validation-component-count"] == "1"
+
+
+def test_merge_fuses_defective_crown_sample(client, stls):
+    """The defective crown+abutment gap sample fuses after repair+bridge."""
+    path = str(stls["crown"])
+    r = _upload(client, path, "crown.stl")
+    assert r.status_code == 200
+    data = r.json()
+    assert data["component_count"] >= 2
+    fid = data["file_id"]
+    indices = list(range(data["component_count"]))
+    r = client.post(f"/api/files/{fid}/merge",
+                    json={"component_indices": indices, "max_gap": 0.5,
+                          "repair_level": "High"})
+    assert r.status_code == 200
+    rep = r.json()
+    assert rep["fused"] is True, rep
+    assert rep["component_count"] == 1
+    assert rep["watertight"] is True
 
 
 def test_merge_bad_component_index_422(client, stls):
