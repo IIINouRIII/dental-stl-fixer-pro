@@ -74,3 +74,8 @@ npm run build             # production frontend build
 Local-first by design: uploaded STLs are processed in the workspace, kept only
 for the session and never sent to any external service. History and settings
 live in a local SQLite database.
+
+## License
+
+This project is licensed under the GNU General Public License v3.0.
+See the [LICENSE](LICENSE) file for the full text.
